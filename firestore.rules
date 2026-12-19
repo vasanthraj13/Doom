@@ -1,0 +1,291 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Entity Validators
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'voicePreference', 'thinkingMode', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'voicePreference', 'thinkingMode', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.voicePreference is string && data.voicePreference in ['Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir']
+        && data.thinkingMode is string && data.thinkingMode in ['standard', 'extended']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemoryItem(data, userId, memoryId) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'content', 'category', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'content', 'category', 'source', 'embedding', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == memoryId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 8000
+        && data.category is string && data.category in ['fact', 'preference', 'file_note', 'research']
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 300
+        && (!data.keys().hasAny(['embedding']) || (
+          data.embedding is list
+          && data.embedding.size() <= 512
+          && (data.embedding.size() == 0 || data.embedding[0] is number)
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversationTurn(data, userId, messageId) {
+      return data.keys().hasAll(['id', 'userId', 'role', 'agent', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'role', 'agent', 'text', 'sources', 'createdAt'])
+        && data.id is string && data.id == messageId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.role is string && data.role in ['user', 'assistant', 'tool']
+        && data.agent is string && data.agent in ['orchestrator', 'workspace', 'research', 'memory', 'device']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 16000
+        && (!data.keys().hasAny(['sources']) || (
+          data.sources is list
+          && data.sources.size() <= 10
+          && (data.sources.size() == 0 || (data.sources[0] is string && data.sources[0].size() <= 1024))
+        ))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDeviceCommand(data, userId, commandId) {
+      return data.keys().hasAll(['id', 'userId', 'actionType', 'targetDevice', 'target', 'payloadSummary', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'actionType', 'targetDevice', 'target', 'payloadSummary', 'deepLinkUri', 'scheduledAtIso', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == commandId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.actionType is string && data.actionType in ['make_phone_call', 'send_message', 'set_alarm', 'system_timer', 'open_app', 'device_setting', 'clipboard_copy', 'focus_mode']
+        && data.targetDevice is string && data.targetDevice in ['mobile', 'laptop', 'active']
+        && data.target is string && data.target.size() >= 1 && data.target.size() <= 500
+        && data.payloadSummary is string && data.payloadSummary.size() >= 1 && data.payloadSummary.size() <= 1000
+        && (!data.keys().hasAny(['deepLinkUri']) || (data.deepLinkUri is string && data.deepLinkUri.size() <= 1000))
+        && (!data.keys().hasAny(['scheduledAtIso']) || (data.scheduledAtIso is string && data.scheduledAtIso.size() <= 64))
+        && data.status is string && data.status in ['queued', 'executed', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserContact(data, userId, contactId) {
+      return data.keys().hasAll(['id', 'userId', 'name', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'name', 'relationship', 'phone', 'email', 'source', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == contactId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && (!data.keys().hasAny(['relationship']) || (data.relationship is string && data.relationship.size() <= 80))
+        && (!data.keys().hasAny(['phone']) || (data.phone is string && data.phone.size() <= 40))
+        && (!data.keys().hasAny(['email']) || (data.email is string && data.email.size() <= 254))
+        && data.source is string && data.source in ['manual', 'gmail']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserReminder(data, userId, reminderId) {
+      return data.keys().hasAll(['id', 'userId', 'label', 'kind', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'label', 'scheduledAtIso', 'kind', 'status', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == reminderId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 200
+        && (!data.keys().hasAny(['scheduledAtIso']) || (data.scheduledAtIso is string && data.scheduledAtIso.size() <= 64))
+        && data.kind is string && data.kind in ['reminder', 'alarm', 'timer']
+        && data.status is string && data.status in ['pending', 'completed', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // /users/{userId}
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isVerified()
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'voicePreference', 'thinkingMode', 'updatedAt']);
+      allow delete: if isOwner(userId) && isVerified();
+
+      // Isolated PII subcollection
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if false;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(docId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isVerified()
+          && isValidId(docId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(docId);
+      }
+
+      // Semantic Cloud Memory
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId) && isValidId(memoryId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(memoryId)
+          && isValidMemoryItem(incoming(), userId, memoryId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isVerified()
+          && isValidId(memoryId)
+          && isValidMemoryItem(incoming(), userId, memoryId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'source', 'embedding', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(memoryId);
+      }
+
+      // Conversation Transcript Log
+      match /conversations/{messageId} {
+        allow get: if isOwner(userId) && isValidId(messageId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(messageId)
+          && isValidConversationTurn(incoming(), userId, messageId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isVerified() && isValidId(messageId);
+      }
+
+      // Device Bridge Command History
+      match /deviceCommands/{commandId} {
+        allow get: if isOwner(userId) && isValidId(commandId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(commandId)
+          && isValidDeviceCommand(incoming(), userId, commandId)
+          && parentUserExists(userId)
+          && incoming().status == 'queued'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isVerified()
+          && isValidId(commandId)
+          && isValidDeviceCommand(incoming(), userId, commandId)
+          && existing().status == 'queued'
+          && incoming().status in ['executed', 'dismissed']
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().actionType == existing().actionType
+          && incoming().targetDevice == existing().targetDevice
+          && incoming().target == existing().target
+          && incoming().payloadSummary == existing().payloadSummary
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(commandId);
+      }
+
+      // Personal Saved Contacts
+      match /contacts/{contactId} {
+        allow get: if isOwner(userId) && isValidId(contactId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(contactId)
+          && isValidUserContact(incoming(), userId, contactId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isVerified()
+          && isValidId(contactId)
+          && isValidUserContact(incoming(), userId, contactId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'relationship', 'phone', 'email', 'source', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(contactId);
+      }
+
+      // Personal Reminders, Alarms & Timers
+      match /reminders/{reminderId} {
+        allow get: if isOwner(userId) && isValidId(reminderId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isVerified()
+          && isValidId(reminderId)
+          && isValidUserReminder(incoming(), userId, reminderId)
+          && parentUserExists(userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isVerified()
+          && isValidId(reminderId)
+          && isValidUserReminder(incoming(), userId, reminderId)
+          && incoming().id == existing().id
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'scheduledAtIso', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isVerified() && isValidId(reminderId);
+      }
+    }
+  }
+}

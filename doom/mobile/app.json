@@ -1,0 +1,46 @@
+{
+  "expo": {
+    "name": "DOOM AI Agent",
+    "slug": "doom-ai-agent",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "doom",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#020805",
+    "splash": {
+      "backgroundColor": "#020805"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.doom.assistant",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "DOOM uses your microphone for real-time voice commands and wake-word detection."
+      }
+    },
+    "android": {
+      "package": "com.doom.assistant",
+      "adaptiveIcon": {
+        "backgroundColor": "#020805"
+      },
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.CALL_PHONE",
+        "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "color": "#16f480"
+        }
+      ]
+    ],
+    "extra": {
+      "firebaseProjectId": "gen-lang-client-0058566544",
+      "firestoreDatabaseId": "ai-studio-26b0fd32-f0da-428e-b44e-da6a2599e8fe"
+    }
+  }
+}
