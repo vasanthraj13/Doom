@@ -1,4 +1,4 @@
-# DOOM — Proactive Multi-Agent 3D Voice Assistant & Security Architecture
+# DOOM — Multi-Agent 3D Voice Assistant 
 
 DOOM is a real-time, proactive personal AI assistant operating across mobile and laptop devices. It is built with **React 19**, **Three.js**, **Express**, **WebSockets**, **Firebase Auth & Firestore**, and **Google Gemini Live** (`gemini-3.8-live` / `gemini-3.8-live-extended-thinking`), integrated with permissioned **Google Workspace** (Gmail, Google Calendar, Google Drive, Google Docs), **Long-Term Memory**, **Daily Briefings**, and **Live Vision Analysis**.
 
